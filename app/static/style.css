@@ -1,0 +1,83 @@
+* { box-sizing: border-box; }
+
+body {
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  margin: 0;
+  background: #f4f6fa;
+  color: #1f2933;
+  line-height: 1.5;
+}
+
+main {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 20px 60px;
+}
+
+h1 { font-size: 26px; margin-bottom: 4px; }
+h2 { font-size: 18px; margin: 28px 0 10px; border-left: 4px solid #2b6cb0; padding-left: 8px; }
+.subtitle { color: #52606d; margin-top: 0; }
+
+section {
+  background: #fff;
+  border: 1px solid #e4e7eb;
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin-top: 18px;
+}
+
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { border: 1px solid #d9dee3; padding: 6px 8px; text-align: left; }
+thead th { background: #edf2f7; }
+table.data td:not(:first-child), table.data th:not(:first-child) { text-align: right; }
+
+form.params {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: flex-end;
+}
+form.params label { display: flex; flex-direction: column; font-size: 13px; color: #52606d; }
+form.params input {
+  margin-top: 4px;
+  padding: 7px 9px;
+  border: 1px solid #b8c2cc;
+  border-radius: 6px;
+  font-size: 14px;
+  width: 150px;
+}
+button {
+  padding: 9px 18px;
+  background: #2b6cb0;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+button:hover { background: #245a94; }
+
+.error { color: #c53030; font-weight: 600; }
+
+ol.batches { margin: 6px 0; padding-left: 22px; }
+ol.batches li { margin: 4px 0; }
+
+.cards { display: flex; flex-wrap: wrap; gap: 12px; }
+.card {
+  flex: 1 1 150px;
+  background: #ebf4ff;
+  border: 1px solid #bee3f8;
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+}
+.card .num { display: block; font-size: 24px; font-weight: 700; color: #2a4365; }
+.card .label { font-size: 13px; color: #4a5568; }
+
+table.schedule td:nth-child(3), table.schedule td:nth-child(5),
+table.schedule th:nth-child(3), table.schedule th:nth-child(5) { text-align: center; width: 90px; }
+td.work { color: #22543d; }
+td.idle { color: #9b2c2c; font-weight: 600; }
+
+ul.check li { margin: 4px 0; }
+table.weights { margin-top: 10px; }

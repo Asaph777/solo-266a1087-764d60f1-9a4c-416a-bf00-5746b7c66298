@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>两段流水线激活槽位试跑页</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<main>
+  <h1>两段流水线训练 · 最短拍调度试跑</h1>
+  <p class="subtitle">
+    两个模拟设备各跑一层网络；一格槽位存一个微批的本段激活，跨段结果隔拍可用，
+    槽位到本段反传结束才归还。BFS 求限额内整步完成的最少拍数并按计划实际执行。
+  </p>
+
+  <section>
+    <h2>内置 7 个带标签回归样本</h2>
+    <table class="data">
+      <thead><tr><th>样本</th><th>x₁</th><th>x₂</th><th>x₃</th><th>y</th></tr></thead>
+      <tbody>
+      {% for i in range(samples_x|length) %}
+        <tr>
+          <td>#{{ i + 1 }}</td>
+          <td>{{ samples_x[i][0] | f4 }}</td>
+          <td>{{ samples_x[i][1] | f4 }}</td>
+          <td>{{ samples_x[i][2] | f4 }}</td>
+          <td>{{ samples_y[i] | f4 }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>参数设置</h2>
+    <form method="post" class="params">
+      <label>微批大小（2～7）
+        <input type="number" name="micro_batch_size" min="2" max="7" step="1"
+               value="{{ form_values.micro_batch_size }}" required>
+      </label>
+      <label>段 0 激活槽位上限（≥1）
+        <input type="number" name="limit0" min="1" step="1"
+               value="{{ form_values.limit0 }}" required>
+      </label>
+      <label>段 1 激活槽位上限（≥1）
+        <input type="number" name="limit1" min="1" step="1"
+               value="{{ form_values.limit1 }}" required>
+      </label>
+      <label>SGD 学习率
+        <input type="number" name="lr" min="0" step="0.01"
+               value="{{ form_values.lr }}" required>
+      </label>
+      <button type="submit">求最短拍计划并运行</button>
+    </form>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  </section>
+
+  {% if result %}
+  <section>
+    <h2>微批划分（共 {{ result.params.n_micro }} 个微批，{{ result.params.n_samples }} 个样本）</h2>
+    <ol class="batches">
+      {% for idx in result.batches %}
+      <li>微批 {{ loop.index }}：样本
+        {% for s in idx %}#{{ s + 1 }}{% if not loop.last %}、{% endif %}{% endfor %}
+        （{{ idx|length }} 个样本{% if loop.last and idx|length < form_values.micro_batch_size %}，尾批不足{% endif %}）
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+
+  <section>
+    <h2>汇总指标</h2>
+    <div class="cards">
+      <div class="card"><span class="num">{{ result.total_ticks }}</span><span class="label">最少完成拍数</span></div>
+      <div class="card"><span class="num">{{ result.idle0 }}</span><span class="label">段0 空等拍</span></div>
+      <div class="card"><span class="num">{{ result.idle1 }}</span><span class="label">段1 空等拍</span></div>
+      <div class="card"><span class="num">{{ result.slot0_peak }} / {{ result.params.limit0 }}</span><span class="label">段0 槽位峰值/上限</span></div>
+      <div class="card"><span class="num">{{ result.slot1_peak }} / {{ result.params.limit1 }}</span><span class="label">段1 槽位峰值/上限</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>两段逐拍实际运算</h2>
+    <table class="schedule">
+      <thead>
+        <tr><th>拍</th><th>段 0（h = ReLU(xW₁+b₁)）</th><th>拍后段0槽位</th>
+            <th>段 1（ŷ = hW₂+b₂）</th><th>拍后段1槽位</th></tr>
+      </thead>
+      <tbody>
+      {% for row in result.ticks %}
+        <tr>
+          <td>{{ row.tick }}</td>
+          <td class="{{ 'idle' if row.stage0 == '空等' else 'work' }}">{{ row.stage0 }}</td>
+          <td>{{ row.slot0_after }}</td>
+          <td class="{{ 'idle' if row.stage1 == '空等' else 'work' }}">{{ row.stage1 }}</td>
+          <td>{{ row.slot1_after }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>正确性核对：流水线结果 vs 整批训练一步</h2>
+    <ul class="check">
+      <li>流水线平均损失：<b>{{ result.pipeline_loss | f4 }}</b>；整批参考损失：<b>{{ result.reference_loss | f4 }}</b></li>
+      <li>按样本数汇总后的梯度最大绝对差：<b>{{ result.max_grad_diff | f4 }}</b></li>
+      <li>一次 SGD 后权重与整批训练一步的最大绝对差：<b>{{ result.max_weight_diff | f4 }}</b></li>
+    </ul>
+    <table class="weights">
+      <thead>
+        <tr><th>参数</th><th>步初权重（首元素）</th><th>流水线更新后（首元素）</th><th>整批参考更新后（首元素）</th><th>汇总梯度均值（首元素）</th></tr>
+      </thead>
+      <tbody>
+      {% for name in ['W1', 'b1', 'W2', 'b2'] %}
+        <tr>
+          <td>{{ name }}</td>
+          <td>{{ result.init_weights[name].flat[0] | f4 }}</td>
+          <td>{{ result.final_weights[name].flat[0] | f4 }}</td>
+          <td>{{ result.ref_weights[name].flat[0] | f4 }}</td>
+          <td>{{ result.grads_mean[name].flat[0] | f4 }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+</main>
+</body>
+</html>

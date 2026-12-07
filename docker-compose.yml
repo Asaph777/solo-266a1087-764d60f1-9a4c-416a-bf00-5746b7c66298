@@ -1,0 +1,7 @@
+services:
+  pipeline-demo:
+    build: .
+    container_name: pipeline-slot-demo
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
