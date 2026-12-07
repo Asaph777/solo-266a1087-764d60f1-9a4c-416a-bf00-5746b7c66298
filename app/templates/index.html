@@ -12,6 +12,8 @@
   <p class="subtitle">
     两个模拟设备各跑一层网络；一格槽位存一个微批的本段激活，跨段结果隔拍可用，
     槽位到本段反传结束才归还。BFS 求限额内整步完成的最少拍数并按计划实际执行。
+    可注入设备重启故障：该拍结束后清空所选段槽位里待反传的中间结果，
+    随后按恢复调度接着跑完整步，并核对权重与无故障试跑一致。
   </p>
 
   <section>
@@ -51,6 +53,17 @@
         <input type="number" name="lr" min="0" step="0.01"
                value="{{ form_values.lr }}" required>
       </label>
+      <label>故障注入（可选）
+        <select name="fault_stage">
+          <option value="" {% if form_values.fault_stage == "" %}selected{% endif %}>无故障</option>
+          <option value="0" {% if form_values.fault_stage == "0" %}selected{% endif %}>段 0 重启</option>
+          <option value="1" {% if form_values.fault_stage == "1" %}selected{% endif %}>段 1 重启</option>
+        </select>
+      </label>
+      <label>故障拍号（该拍结束后清空）
+        <input type="number" name="fault_tick" min="1" step="1"
+               value="{{ form_values.fault_tick }}" placeholder="如 3">
+      </label>
       <button type="submit">求最短拍计划并运行</button>
     </form>
     {% if error %}<p class="error">{{ error }}</p>{% endif %}
@@ -72,7 +85,7 @@
   <section>
     <h2>汇总指标</h2>
     <div class="cards">
-      <div class="card"><span class="num">{{ result.total_ticks }}</span><span class="label">最少完成拍数</span></div>
+      <div class="card"><span class="num">{{ result.total_ticks }}</span><span class="label">{% if result.fault %}实际完成拍数（含恢复）{% else %}最少完成拍数{% endif %}</span></div>
       <div class="card"><span class="num">{{ result.idle0 }}</span><span class="label">段0 空等拍</span></div>
       <div class="card"><span class="num">{{ result.idle1 }}</span><span class="label">段1 空等拍</span></div>
       <div class="card"><span class="num">{{ result.slot0_peak }} / {{ result.params.limit0 }}</span><span class="label">段0 槽位峰值/上限</span></div>
@@ -80,21 +93,85 @@
     </div>
   </section>
 
+  {% if result.fault %}
+  {% set fault = result.fault %}
+  <section class="fault">
+    <h2>故障与恢复</h2>
+    <p>
+      拍 <b>{{ fault.tick }}</b> 结束后<b>段 {{ fault.stage }} 重启</b>：清空段 {{ fault.stage }}
+      槽位里待反传的中间结果（微批
+      {% if fault.cleared_micro %}{{ fault.cleared_micro | join('、') }}{% else %}无{% endif %}）。
+      另一段的中间结果、已发出的跨段消息、已累计的损失与梯度保持有效；
+      恢复沿用原槽位上限（{{ result.params.limit0 }}/{{ result.params.limit1 }}），
+      已完成的反传不重做，恢复重算的前向不重复计损失。
+    </p>
+    <div class="cards">
+      <div class="card"><span class="num">{{ fault.recovery_ticks }}</span><span class="label">恢复拍数</span></div>
+      <div class="card"><span class="num">{{ fault.nofault_ticks }}</span><span class="label">无故障试跑拍数</span></div>
+      <div class="card"><span class="num">+{{ fault.extra_ticks }}</span><span class="label">故障多用的拍数</span></div>
+      <div class="card"><span class="num">{{ fault.extra_fwd0 }}</span><span class="label">段0 多做的前向次数</span></div>
+      <div class="card"><span class="num">{{ fault.extra_fwd1 }}</span><span class="label">段1 多做的前向次数</span></div>
+      <div class="card"><span class="num">{{ fault.retained_peak_bytes }}</span><span class="label">故障前恢复消息留存峰值（字节）</span></div>
+      <div class="card"><span class="num">{{ fault.retained_peak_consumed_bytes }}</span><span class="label">其中已消费仍留存峰值（字节）</span></div>
+    </div>
+    <ul class="check">
+      <li>恢复重算前向：段 0 → 微批 {% if fault.redone_f0 %}{{ fault.redone_f0 | join('、') }}{% else %}无{% endif %}；
+          段 1 → 微批 {% if fault.redone_f1 %}{{ fault.redone_f1 | join('、') }}{% else %}无{% endif %}</li>
+      <li>故障前为恢复多留的张量：邮箱中跨段消息（在途 + 已消费仍留存）峰值
+          <b>{{ fault.retained_peak_bytes }}</b> 字节，其中已消费仍留存（纯为恢复多留）峰值
+          <b>{{ fault.retained_peak_consumed_bytes }}</b> 字节；
+          逐拍留存见下方逐拍表“恢复留存”列</li>
+      <li>重启后接着用到的在途消息：
+        {% if fault.inflight_used %}
+          {% for m in fault.inflight_used %}
+            {{ m.kind }}·微批{{ m.micro }}（拍{{ m.send_tick }}写入 → 拍{{ m.use_tick }}消费）{% if not loop.last %}；{% endif %}
+          {% endfor %}
+        {% else %}无{% endif %}
+      </li>
+    </ul>
+    <h3>恢复正确性核对</h3>
+    <ul class="check">
+      <li>与<b>无故障试跑</b>对比：权重最大绝对差 <b>{{ fault.max_weight_diff_vs_nofault | f4 }}</b>，
+          梯度最大绝对差 <b>{{ fault.max_grad_diff_vs_nofault | f4 }}</b>，
+          损失差 <b>{{ fault.loss_diff_vs_nofault | f4 }}</b></li>
+      <li>与整批训练一步对比：权重最大绝对差 <b>{{ result.max_weight_diff | f4 }}</b>，
+          梯度最大绝对差 <b>{{ result.max_grad_diff | f4 }}</b></li>
+    </ul>
+  </section>
+  {% endif %}
+
   <section>
     <h2>两段逐拍实际运算</h2>
+    {% if result.fault %}
+    <p class="legend">
+      <span class="legend-fault">红框行</span>：该拍结束后设备重启；
+      <span class="legend-recovery">橙色行</span>：恢复阶段；
+      “恢复留存”列为拍末邮箱中为恢复留存的跨段消息字节数（括号内为已消费仍留存部分）。
+    </p>
+    {% endif %}
     <table class="schedule">
       <thead>
         <tr><th>拍</th><th>段 0（h = ReLU(xW₁+b₁)）</th><th>拍后段0槽位</th>
-            <th>段 1（ŷ = hW₂+b₂）</th><th>拍后段1槽位</th></tr>
+            <th>段 1（ŷ = hW₂+b₂）</th><th>拍后段1槽位</th>
+            {% if result.fault %}<th>恢复留存（字节）</th><th>恢复/在途消息标注</th>{% endif %}
+        </tr>
       </thead>
       <tbody>
       {% for row in result.ticks %}
-        <tr>
+        <tr class="{{ 'recovery-row' if row.phase == '恢复' else '' }} {{ 'fault-row' if row.fault_after else '' }}">
           <td>{{ row.tick }}</td>
           <td class="{{ 'idle' if row.stage0 == '空等' else 'work' }}">{{ row.stage0 }}</td>
           <td>{{ row.slot0_after }}</td>
           <td class="{{ 'idle' if row.stage1 == '空等' else 'work' }}">{{ row.stage1 }}</td>
           <td>{{ row.slot1_after }}</td>
+          {% if result.fault %}
+          <td class="retained">{{ row.retained_bytes }}（{{ row.retained_consumed_bytes }}）</td>
+          <td class="note">
+            {% if row.fault_after %}⟵ 本拍结束后段 {{ result.fault.stage }} 重启，清空段{{ result.fault.stage }}槽位待反传中间结果{% endif %}
+            {% if row.note0 %}{% if row.fault_after %}<br>{% endif %}段0：{{ row.note0 }}{% endif %}
+            {% if row.note1 %}{% if row.fault_after or row.note0 %}<br>{% endif %}段1：{{ row.note1 }}{% endif %}
+          </td>
+          {% endif %}
         </tr>
       {% endfor %}
       </tbody>
